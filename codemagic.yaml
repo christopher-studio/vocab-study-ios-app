@@ -73,3 +73,78 @@ workflows:
     artifacts:
       - $CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/App.app
       - $CM_BUILD_DIR/xcodebuild.log
+  ios-testflight:
+    name: iOS TestFlight build (signed)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    # Manual start only (no triggering: block) — a TestFlight upload
+    # must never happen as a side effect of a push.
+    integrations:
+      # Name must match the App Store Connect integration registered
+      # in Codemagic (ASC integration configured in Codemagic) — the same
+      # team integration the MEDICINE app uses.
+      app_store_connect: codemagic
+    environment:
+      # Xcode pinned 2026-12-28 — see the ios-unsigned workflow note.
+      xcode: "27.2"
+      # Signing files are fetched at build time from Codemagic's
+      # uploaded code-signing identities: the shared distribution
+      # certificate
+      # and this app's own App Store profile
+      # both created via the ASC API on
+      # 2026-12-28. Do NOT add CLI fetch-signing-files --create steps:
+      # the CLI cannot save the private key of a certificate it
+      # creates (MEDICINE build #2 failure).
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: io.github.christopherstudio.vocabstudy
+      vars:
+        APP_BUNDLE_ID: io.github.christopherstudio.vocabstudy
+        # APP_STORE_APP_ID is filled in once the ASC app record
+        # exists (created in the App Store Connect web UI — the API
+        # cannot create app records).
+    scripts:
+      - name: Verify web assets and shared scheme are in the checkout
+        script: |
+          test -f ios/App/App/public/index.html || { echo "FATAL: ios/App/App/public is missing from the checkout. The Xcode project references it as a folder in Resources; without it xcodebuild fails deep in the build (MEDICINE build #4, 2026-12-27). Web assets must be uploaded to this repo — public/ is gitignored, so the transport set must include it explicitly (DC-I10)."; exit 1; }
+          test -f ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme || { echo "FATAL: shared scheme App.xcscheme is missing from the checkout; xcodebuild -scheme App cannot run without it (HANDS build #1, 2026-12-27)."; exit 1; }
+          echo "public files in checkout: $(find ios/App/App/public -type f | wc -l)"
+          python3 - <<'PYEOF'
+          import plistlib, os, sys
+          with open('ios/App/App/Info.plist','rb') as f: pl = plistlib.load(f)
+          alts = pl.get('CFBundleIcons',{}).get('CFBundleAlternateIcons',{})
+          missing = [k for k in alts if not os.path.isfile('ios/App/App/Assets.xcassets/%s.appiconset/Contents.json' % k)]
+          if missing:
+              print('FATAL: Info.plist CFBundleAlternateIcons references asset catalogs missing from the checkout: %s. Apple rejects the delivery with ITMS-90895 and the build never appears in App Store Connect (MEDICINE builds #7/#8, 2026-12-28).' % missing); sys.exit(1)
+          print('alternate icons OK:', sorted(alts))
+          PYEOF
+      - name: Install Node dependencies (Podfile reads node_modules)
+        script: |
+          npm ci
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios/App && pod install
+      - name: Set build number (unique per Codemagic build counter)
+        script: |
+          cd ios/App
+          agvtool new-version -all "$BUILD_NUMBER"
+      - name: Set up code signing settings on Xcode project
+        # Applies the profile that the `ios_signing` block fetched
+        # to App.xcodeproj and
+        # writes ~/export_options.plist, which the next step's
+        # build-ipa reads by default. Without this step build-ipa
+        # aborts on the missing plist (MEDICINE build #3 failure).
+        script: |
+          xcode-project use-profiles
+      - name: Build signed IPA for App Store
+        script: |
+          xcode-project build-ipa \
+            --workspace ios/App/App.xcworkspace \
+            --scheme App \
+            --config Release
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
