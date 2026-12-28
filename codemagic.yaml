@@ -100,6 +100,7 @@ workflows:
         bundle_identifier: io.github.christopherstudio.vocabstudy
       vars:
         APP_BUNDLE_ID: io.github.christopherstudio.vocabstudy
+        APP_STORE_APP_ID: 6853276205
         # APP_STORE_APP_ID is filled in once the ASC app record
         # exists (created in the App Store Connect web UI — the API
         # cannot create app records).
