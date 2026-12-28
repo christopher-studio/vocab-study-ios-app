@@ -1,0 +1,70 @@
+# Codemagic CI — VOCAB＋集中学習 (vocab-study).
+# ios-unsigned: proves the build passes without signing (same pattern
+# as the MEDICINE app). The signed TestFlight workflow is added in the
+# signing phase, once this app's own certificate + App Store profile
+# exist (playbook pattern 7: self-created certificate/profile, fetched
+# via the `ios_signing` block; do NOT use CLI --create).
+# Web assets are committed under www/ and ios/App/App/public, so no
+# assembly step is needed before the Xcode build — but `npm ci` IS
+# required: ios/App/Podfile require_relative's
+# node_modules/@capacitor/ios/scripts/pods_helpers and every Capacitor
+# pod is path-based into node_modules, which is gitignored and absent
+# from a fresh checkout.
+# Build-input guard (2026-12-27, swept in from the MEDICINE build #4 /
+# HANDS build #1 failures — see ~/workspace/codemagic-build-fix-2026-12-27/
+# RECORD.md and defect class DC-I10): this repo originally had NO
+# shared scheme (App.xcscheme) — the Capacitor project generation did
+# not write one — and `xcodebuild | tee` without pipefail would have
+# masked that failure exactly like HANDS build #1. The scheme has been
+# created from the MEDICINE template (its BlueprintIdentifier
+# 504EC3031FED79650016851F matches this project's PBXNativeTarget), the
+# workflow below starts with a guard step that fails fast if public/
+# or the scheme is missing from the checkout, and the build step sets
+# pipefail. Note public/ is gitignored here (ios/.gitignore), so the
+# transport set must include it explicitly — never build the upload
+# set from `git ls-files` alone (DC-I10).
+workflows:
+  ios-unsigned:
+    name: iOS unsigned build
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Verify web assets and shared scheme are in the checkout
+        script: |
+          test -f ios/App/App/public/index.html || { echo "FATAL: ios/App/App/public is missing from the checkout. The Xcode project references it as a folder in Resources; without it xcodebuild fails deep in the build (MEDICINE build #4, 2026-12-27). Web assets must be uploaded to this repo — public/ is gitignored, so the transport set must include it explicitly (DC-I10)."; exit 1; }
+          test -f ios/App/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme || { echo "FATAL: shared scheme App.xcscheme is missing from the checkout; xcodebuild -scheme App cannot run without it (HANDS build #1, 2026-12-27)."; exit 1; }
+          echo "public files in checkout: $(find ios/App/App/public -type f | wc -l)"
+      - name: Install Node dependencies (Podfile reads node_modules)
+        script: |
+          npm ci
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios/App && pod install
+      - name: Build unsigned (no code signing)
+        script: |
+          set -o pipefail
+          cd ios/App
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS="" \
+            | tee "$CM_BUILD_DIR/xcodebuild.log"
+      - name: Verify the .app bundle was produced
+        script: |
+          APP=$(find "$CM_BUILD_DIR/DerivedData/Build/Products" -name "App.app" -maxdepth 3 | head -1)
+          test -n "$APP" && ls -la "$APP" && echo "UNSIGNED BUILD OK: $APP"
+    artifacts:
+      - $CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/App.app
+      - $CM_BUILD_DIR/xcodebuild.log
