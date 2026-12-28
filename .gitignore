@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.DS_Store
+# NOTE: unlike the MEDICINE repo, www/ and ios/App/App/public ARE
+# committed here — both CI routes (Codemagic ios-unsigned and the
+# GitHub Actions fallback) build from the committed assets and run
+# no assembly step.
