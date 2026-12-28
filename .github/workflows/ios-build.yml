@@ -1,0 +1,58 @@
+name: iOS build (unsigned)
+
+# Fallback unsigned-build route for the VOCAB＋集中学習 Capacitor app
+# (primary route: Codemagic ios-unsigned, see codemagic.yaml).
+# Everything is UNSIGNED: CODE_SIGNING_ALLOWED=NO on the xcodebuild
+# invocation. No Apple Developer account / certificates are used.
+# Web assets are committed in this repo (www/ and
+# ios/App/App/public), so no assembly step runs here.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+# Runner pinning follows the MEDICINE app's learning: macos-15 with an
+# explicit Xcode 26.x selection (Apple rejects uploads built with
+# older SDKs from 2026-04-28).
+concurrency:
+  group: ios-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout app repo
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26.x
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - name: Install Node dependencies (Podfile reads node_modules)
+        run: npm ci
+
+      - name: Install CocoaPods dependencies
+        run: cd ios/App && pod install
+
+      - name: Build unsigned (no code signing)
+        run: |
+          cd ios/App
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS=""
+
+      - name: Verify the .app bundle was produced
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "App.app" -maxdepth 3 | head -1)
+          test -n "$APP" && ls -la "$APP" && echo "UNSIGNED BUILD OK: $APP"
