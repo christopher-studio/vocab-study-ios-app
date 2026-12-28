@@ -1,0 +1,29 @@
+{
+	"appId": "io.github.christopherstudio.vocabstudy",
+	"appName": "VOCAB＋集中学習",
+	"webDir": "www",
+	"ios": {
+		"backgroundColor": "#F5F1E8",
+		"contentInset": "never",
+		"preferredContentMode": "mobile",
+		"limitsNavigationsToAppBoundDomains": false
+	},
+	"server": {
+		"androidScheme": "https"
+	},
+	"plugins": {
+		"SplashScreen": {
+			"launchAutoHide": false
+		}
+	},
+	"packageClassList": [
+		"AppPlugin",
+		"FilesystemPlugin",
+		"LocalNotificationsPlugin",
+		"CAPNetworkPlugin",
+		"PreferencesPlugin",
+		"SharePlugin",
+		"SplashScreenPlugin",
+		"StatusBarPlugin"
+	]
+}
